@@ -5,7 +5,7 @@ import { Driver } from "../src/modules/drivers/driver.model.js";
 import { Partner } from "../src/modules/partners/partner.model.js";
 import { Activity } from "../src/modules/activity/activity.model.js";
 import { Notification } from "../src/modules/notifications/notification.service.js";
-import { updateStatus, driverLinkAuth, getDriverLinkBooking, assignDriver } from "../src/modules/bookings/booking.controller.js";
+import { updateStatus, driverLinkAuth, getDriverLinkBooking, assignDriver, resendCompletionCode } from "../src/modules/bookings/booking.controller.js";
 import { partnerDashboard } from "../src/modules/partners/partner.dashboard.js";
 import { signAccessLink } from "../src/utils/accessLinks.js";
 import { env } from "../src/config/env.js";
@@ -175,4 +175,57 @@ test("failed dashboard-link queuing releases the cooldown so a partner can retry
   fail = false;
   const res = response(); await requestDashboardLink({ body: { email: partner.email } }, res);
   assert.match(res.body.message, /dashboard link will arrive/);
+});
+
+test("admin can force-complete an assigned ride without the job-end code", async (t) => {
+  let current = { ...base };
+  let attempts = 0;
+  const activity = [];
+  t.mock.method(Booking, "findById", () => query(current));
+  t.mock.method(Booking, "populate", async (booking) => booking);
+  t.mock.method(Booking, "updateOne", async () => ({}));
+  t.mock.method(Booking, "findOneAndUpdate", (_filter, update) => {
+    if (update.$inc) { attempts += 1; return query({ completionCodeAttempts: 1 }); }
+    current = { ...current, ...update.$set }; return query(current);
+  });
+  t.mock.method(Activity, "create", async (entry) => { activity.push(entry); return {}; });
+  t.mock.method(Partner, "findById", async () => null);
+  t.mock.method(Notification, "updateOne", async () => ({}));
+  const res = response();
+  await updateStatus({ user: { id: userId, role: "ADMIN" }, params: { id },
+    body: { status: "COMPLETED", note: "Customer lost code" } }, res);
+  assert.equal(res.code, 200); assert.equal(res.body.status, "COMPLETED");
+  assert.equal(attempts, 0);
+  assert.equal(activity[0].performedByRole, "ADMIN"); assert.equal(activity[0].note, "Customer lost code");
+});
+
+test("admin resend emails the existing code to the customer and logs it", async (t) => {
+  const queued = [];
+  const activity = [];
+  let current = { ...base };
+  let resentAt = null;
+  t.mock.method(Booking, "findById", () => query(current));
+  // Cooldown claim: succeeds only when no resend happened in the last minute.
+  t.mock.method(Booking, "findOneAndUpdate", (_filter, update) => {
+    if (resentAt && Date.now() - resentAt.getTime() < 60000) return query(null);
+    resentAt = update.$set.completionCodeResentAt; return query({ _id: id });
+  });
+  t.mock.method(Notification, "updateOne", async (_filter, update) => { queued.push(update.$setOnInsert); return {}; });
+  t.mock.method(Activity, "create", async (entry) => { activity.push(entry); return {}; });
+  const admin = { user: { id: userId, role: "ADMIN" }, params: { id } };
+
+  const res = response(); await resendCompletionCode(admin, res);
+  assert.equal(res.code, 200); assert.equal(res.body.sentTo, "customer@example.com");
+  assert.equal(queued.length, 1); assert.equal(queued[0].to, "customer@example.com");
+  assert.ok(queued[0].html.includes("1234"));
+  assert.equal(activity[0].action, "CODE_RESENT");
+
+  // A second click straight away is refused, with no email and no log entry.
+  const again = response(); await resendCompletionCode(admin, again);
+  assert.equal(again.code, 429); assert.equal(queued.length, 1); assert.equal(activity.length, 1);
+
+  for (const [booking, expected] of [[{ ...base, status: "COMPLETED" }, 409], [{ ...base, completionCode: "" }, 400], [null, 404]]) {
+    current = booking; const r = response(); await resendCompletionCode(admin, r); assert.equal(r.code, expected);
+  }
+  assert.equal(queued.length, 1);
 });

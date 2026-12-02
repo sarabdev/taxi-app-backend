@@ -6,6 +6,8 @@ import mongoose from "mongoose";
 import { verifyAccessLink } from "../../utils/accessLinks.js";
 import { driverBooking, parseDriverAmount } from "./driverBooking.js";
 import { bookingEmailPopulation, queueBookingNotifications } from "./booking.notifications.js";
+import { queueEmail } from "../notifications/notification.service.js";
+import { jobEndCodeEmail } from "../../emails/jobEndCode.js";
 import {
   MAX_COMPLETION_CODE_ATTEMPTS,
   completionCodeMatches,
@@ -267,4 +269,70 @@ export function getDriverLinkBooking(req, res) { res.json(driverBooking(req.link
 export function completeViaDriverLink(req, res) {
   req.body = { status: "COMPLETED", completionCode: req.body.completionCode, note: req.body.note };
   return updateStatus(req, res);
+}
+
+/** Minimum gap between two resends of the same booking's job-end code. */
+export const CODE_RESEND_COOLDOWN_MS = 60 * 1000;
+
+/**
+ * Admin: email the customer their job-end code again (e.g. they lost it).
+ * The code itself is unchanged. A per-booking cooldown, claimed atomically,
+ * stops double clicks or two admins from sending duplicate emails.
+ */
+export async function resendCompletionCode(req, res) {
+  const booking = await Booking.findById(req.params.id).select("+completionCode");
+  if (!booking) return res.status(404).json({ message: "Booking not found" });
+  if (["COMPLETED", "CANCELLED"].includes(booking.status)) {
+    return res.status(409).json({ message: `This booking is ${booking.status.toLowerCase()}, so its code is no longer needed` });
+  }
+  if (!booking.completionCode) {
+    return res.status(400).json({ message: "This booking has no job-end code" });
+  }
+  if (!booking.customerEmail) {
+    return res.status(400).json({ message: "This booking has no customer email" });
+  }
+
+  const sentAt = new Date();
+  const claimed = await Booking.findOneAndUpdate(
+    {
+      _id: booking._id,
+      status: { $nin: ["COMPLETED", "CANCELLED"] },
+      $or: [
+        { completionCodeResentAt: null },
+        { completionCodeResentAt: { $lte: new Date(sentAt.getTime() - CODE_RESEND_COOLDOWN_MS) } },
+      ],
+    },
+    { $set: { completionCodeResentAt: sentAt } },
+    { new: true, projection: { _id: 1 } }
+  ).lean();
+  if (!claimed) {
+    return res.status(429).json({ message: "The code was just sent. Please wait a minute before sending it again." });
+  }
+
+  try {
+    await queueEmail(`booking:${booking._id}:code-resend:${sentAt.getTime()}`, booking.customerEmail, jobEndCodeEmail({ booking }));
+  } catch (error) {
+    console.error("Job-end code resend failed:", error);
+    // Release the cooldown so the admin can retry straight away.
+    await Booking.updateOne(
+      { _id: booking._id, completionCodeResentAt: sentAt },
+      { $set: { completionCodeResentAt: null } }
+    ).catch(() => {});
+    return res.status(500).json({ message: "Could not send the code. Please try again." });
+  }
+
+  try {
+    await logActivity({
+      entityType: "BOOKING",
+      entityId: booking._id,
+      action: "CODE_RESENT",
+      performedByRole: "ADMIN",
+      performedById: req.user.id,
+      note: `Job-end code emailed to ${booking.customerEmail}`,
+    });
+  } catch (error) {
+    console.error("Code resend activity log failed:", error);
+  }
+
+  res.json({ message: `Code sent to ${booking.customerEmail}`, sentTo: booking.customerEmail });
 }

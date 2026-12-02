@@ -318,6 +318,13 @@ const BookingSchema = new mongoose.Schema(
       select: false,
     },
 
+    /* When an admin last emailed the job-end code again (resend cooldown). */
+    completionCodeResentAt: {
+      type: Date,
+      default: null,
+      select: false,
+    },
+
     completedAt: {
       type: Date,
       default: null,

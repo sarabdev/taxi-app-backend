@@ -9,6 +9,7 @@ import {
   driverLinkAuth,
   getDriverLinkBooking,
   completeViaDriverLink,
+  resendCompletionCode,
 } from "./booking.controller.js";
 import { driverBooking } from "./driverBooking.js";
 import { Booking } from "./booking.model.js";
@@ -24,6 +25,7 @@ bookingRouter.post("/driver-access/complete", driverLinkAuth, completeViaDriverL
 bookingRouter.get("/", auth, requireRole("ADMIN"), listBookings);
 bookingRouter.patch("/:id/assign", auth, requireRole("ADMIN"), assignDriver);
 bookingRouter.patch("/:id/status", auth, requireRole("ADMIN", "DRIVER"), updateStatus);
+bookingRouter.post("/:id/resend-code", auth, requireRole("ADMIN"), resendCompletionCode);
 bookingRouter.get(
   "/me",
   auth,
