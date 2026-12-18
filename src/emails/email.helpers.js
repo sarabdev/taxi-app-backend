@@ -11,6 +11,14 @@ export function formatMoney(value) {
   return `&pound;${Number(value || 0).toFixed(2)}`;
 }
 
+function formatTime(time) {
+  const match = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(String(time ?? "").trim());
+  if (!match) return time;
+
+  const hours = Number(match[1]);
+  return `${hours % 12 || 12}:${match[2]} ${hours < 12 ? "AM" : "PM"}`;
+}
+
 export function bookingReference(booking) {
   return String(booking._id || "").slice(-8).toUpperCase();
 }
@@ -86,7 +94,7 @@ export function journeySummary(booking) {
     <p style="margin:0 0 8px;"><b style="color:#0f172a;">Pickup:</b> ${escapeHtml(booking.pickupLocation)}</p>
     ${stops}
     <p style="margin:0 0 8px;"><b style="color:#0f172a;">Drop-off:</b> ${escapeHtml(booking.dropoffLocation)}</p>
-    <p style="margin:0;"><b style="color:#0f172a;">Booked for:</b> ${escapeHtml(booking.pickupDate)} ${escapeHtml(booking.pickupTime)}</p>
+    <p style="margin:0;"><b style="color:#0f172a;">Booked for:</b> ${escapeHtml(booking.pickupDate)} ${escapeHtml(formatTime(booking.pickupTime))}</p>
   `;
 
   if (!booking.isReturnTrip || !booking.returnTrip) {
@@ -98,7 +106,7 @@ export function journeySummary(booking) {
     <hr style="margin:16px 0;border:0;border-top:1px solid #e2e8f0;" />
     <p style="margin:0 0 8px;"><b style="color:#0f172a;">Return pickup:</b> ${escapeHtml(booking.returnTrip.pickupLocation)}</p>
     <p style="margin:0 0 8px;"><b style="color:#0f172a;">Return drop-off:</b> ${escapeHtml(booking.returnTrip.dropoffLocation)}</p>
-    <p style="margin:0;"><b style="color:#0f172a;">Return booked for:</b> ${escapeHtml(booking.returnTrip.pickupDate)} ${escapeHtml(booking.returnTrip.pickupTime)}</p>
+    <p style="margin:0;"><b style="color:#0f172a;">Return booked for:</b> ${escapeHtml(booking.returnTrip.pickupDate)} ${escapeHtml(formatTime(booking.returnTrip.pickupTime))}</p>
   </div>`;
 }
 
@@ -118,7 +126,7 @@ function detailSection(title, rows) {
 
 function displayDateTime(date, time) {
   if (!date && !time) return "—";
-  return escapeHtml([date, time].filter(Boolean).join(" "));
+  return escapeHtml([date, formatTime(time)].filter(Boolean).join(" "));
 }
 
 function extraItemLabel(value) {

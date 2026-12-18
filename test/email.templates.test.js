@@ -6,6 +6,7 @@ import { driverAssignedEmail } from "../src/emails/driverAssigned.js";
 import { bookingCompletedEmail } from "../src/emails/bookingCompleted.js";
 import { adminBookingConfirmedEmail } from "../src/emails/adminBookingConfirmed.js";
 import { adminBookingCompletedEmail } from "../src/emails/adminBookingCompleted.js";
+import { jobEndCodeEmail } from "../src/emails/jobEndCode.js";
 
 const booking = {
   _id: "507f1f77bcf86cd799439011",
@@ -84,6 +85,35 @@ test("customer and admin confirmations contain the complete booking snapshot", (
     assert.match(email.html, /Return journey/);
     assert.doesNotMatch(email.html, /pi_test_123/);
   }
+});
+
+test("all booking detail emails show pickup and return times with AM and PM", () => {
+  for (const template of [
+    bookingConfirmedEmail,
+    adminBookingConfirmedEmail,
+    driverAssignedEmail,
+    bookingCompletedEmail,
+    customerBookingCompletedEmail,
+    adminBookingCompletedEmail,
+    jobEndCodeEmail,
+  ]) {
+    const email = template({ booking });
+    assert.match(email.html, /2:30 PM/);
+    assert.match(email.html, /9:15 AM/);
+    assert.doesNotMatch(email.html, /14:30|09:15/);
+  }
+});
+
+test("booking confirmation formats midnight and noon correctly", () => {
+  const email = bookingConfirmedEmail({
+    booking: {
+      ...booking,
+      pickupTime: "00:00",
+      returnTrip: { ...booking.returnTrip, pickupTime: "12:00" },
+    },
+  });
+  assert.match(email.html, /12:00 AM/);
+  assert.match(email.html, /12:00 PM/);
 });
 
 test("driver assignment includes the completion link and hides the customer fare", () => {

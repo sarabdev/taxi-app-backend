@@ -17,6 +17,13 @@ const id = "507f1f77bcf86cd799439011";
 const driverId = "507f1f77bcf86cd799439012";
 const userId = "507f1f77bcf86cd799439013";
 const partnerId = "507f1f77bcf86cd799439014";
+const adminEmails = [
+  "myairporttaxi86@gmail.com",
+  "booking@zalt.uk",
+  "raza.a@hotmail.com",
+  "stlwde@gmail.com",
+  "mohsin.seethelight@gmail.com",
+];
 const base = { _id: id, status: "ASSIGNED", completionCode: "1234", driverAmount: null,
   driverAccessNonce: "current", assignedDriverId: { _id: driverId, userId: { _id: userId, email: "driver@example.com" } },
   customerName: "PRIVATE CUSTOMER", customerEmail: "customer@example.com", customerPhone: "12345",
@@ -50,7 +57,20 @@ test("driver completion rejects another driver, cancelled rides, wrong codes and
   assert.equal(writes, 0);
 });
 
-test("completion queues customer, driver, partner and both Zalt recipients once, with restricted driver response", async (t) => {
+test("confirmation queues the customer, partner and all admin recipients", async (t) => {
+  const queued = [];
+  t.mock.method(Booking, "updateOne", async () => ({}));
+  t.mock.method(Partner, "findById", async () => ({ _id: partnerId, status: "APPROVED", companyName: "Hotel", email: "partner@example.com" }));
+  t.mock.method(Notification, "updateOne", async (_filter, update) => { queued.push(update.$setOnInsert); });
+
+  assert.equal(await queueBookingNotifications(base, "confirmed"), true);
+  assert.deepEqual(queued.map((mail) => mail.to).sort(), ["customer@example.com", "partner@example.com", ...adminEmails].sort());
+  for (const email of queued.filter((mail) => adminEmails.includes(mail.to))) {
+    assert.match(email.subject, /New booking confirmed/);
+  }
+});
+
+test("completion queues customer, driver, partner and all admin recipients once, with restricted driver response", async (t) => {
   let current = { ...base };
   const queued = [];
   t.mock.method(Booking, "findById", () => query(current));
@@ -66,10 +86,10 @@ test("completion queues customer, driver, partner and both Zalt recipients once,
   const res = response(); await updateStatus(driverRequest("1234"), res);
   assert.equal(res.code, 200); assert.equal(res.body.status, "COMPLETED");
   assert.equal(res.body.pricing, undefined); assert.equal(res.body.completionCode, undefined); assert.equal(res.body.partner, undefined);
-  assert.deepEqual(queued.map((mail) => mail.to).sort(), ["driver@example.com", "customer@example.com", "partner@example.com", "myairporttaxi86@gmail.com", "booking@zalt.uk"].sort());
+  assert.deepEqual(queued.map((mail) => mail.to).sort(), ["driver@example.com", "customer@example.com", "partner@example.com", ...adminEmails].sort());
   assert.ok(!queued.find((mail) => mail.to === "driver@example.com").html.includes('&pound;100.00'));
   const second = response(); await updateStatus(driverRequest("1234"), second);
-  assert.equal(queued.length, 5); assert.equal(second.body.status, "COMPLETED");
+  assert.equal(queued.length, 8); assert.equal(second.body.status, "COMPLETED");
 });
 
 test("ride links reject stale assignments and expose only the current assigned ride", async (t) => {
@@ -156,11 +176,11 @@ test("interrupted email queue inserts keep delivery intent and recover missing r
   });
   t.mock.method(Booking, "updateOne", async () => { cleared += 1; });
   assert.equal(await queueBookingNotifications(pending, "completed"), false);
-  assert.equal(cleared, 0); assert.equal(records.size, 4);
+  assert.equal(cleared, 0); assert.equal(records.size, 7);
   fail = false;
   t.mock.method(Booking, "find", () => query([pending]));
   await recoverBookingNotifications();
-  assert.equal(records.size, 5); assert.equal(cleared, 1);
+  assert.equal(records.size, 8); assert.equal(cleared, 1);
 });
 
 test("failed dashboard-link queuing releases the cooldown so a partner can retry", async (t) => {

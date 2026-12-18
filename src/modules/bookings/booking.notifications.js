@@ -10,7 +10,13 @@ import { adminBookingCompletedEmail } from "../../emails/adminBookingCompleted.j
 import { driverEarningsForBooking, roundMoney } from "../accounting/accounting.service.js";
 import { driverCompletionLink } from "../../utils/accessLinks.js";
 
-const ADMIN_EMAILS = ["myairporttaxi86@gmail.com", "booking@zalt.uk"];
+const ADMIN_EMAILS = [
+  "myairporttaxi86@gmail.com",
+  "booking@zalt.uk",
+  "raza.a@hotmail.com",
+  "stlwde@gmail.com",
+  "mohsin.seethelight@gmail.com",
+];
 export const bookingEmailPopulation = [
   { path: "carId" },
   { path: "assignedDriverId", populate: { path: "userId", select: "email role isActive" } },
