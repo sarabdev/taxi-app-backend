@@ -1,6 +1,7 @@
 import Stripe from "stripe";
 import { calculatePrice } from "../pricing/pricing.service.js";
 import { normalizeStopPlaceIds } from "../pricing/distance.service.js";
+import { pickupLeadTimeError } from "../bookings/bookingLeadTime.js";
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
 
@@ -20,7 +21,15 @@ export async function createPaymentIntent(req, res) {
       isReturnTrip = false,
       couponCode,
       meetAndGreet = false,
+      pickupDate,
+      pickupTime,
     } = req.body;
+
+    // Checked before any money is taken: a booking that is too soon is never paid for.
+    const leadTimeError = pickupLeadTimeError(pickupDate, pickupTime);
+    if (leadTimeError) {
+      return res.status(400).json({ message: leadTimeError });
+    }
 
     const stopPlaceIds = normalizeStopPlaceIds(stops);
 
